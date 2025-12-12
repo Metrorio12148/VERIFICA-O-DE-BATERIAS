@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tabela de Baterias</title>
+<style>
+  body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; background: #f4f6f9; margin: 0; }
+  
+  .box {
+    background: #fff;
+    padding: 20px;
+    max-width: 800px;
+    margin: auto;
+    border: 1px solid #ddd;
+    border-radius: 12px;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+  }
+
+  h2 { margin-top: 0; color: #333; text-align: center; }
+
+  .controls { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; justify-content: center; }
+  .control-group { display: flex; flex-direction: column; }
+  
+  label { font-weight: bold; font-size: 14px; margin-bottom: 5px; color: #555; }
+  input[type="number"] { padding: 10px; width: 80px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; }
+
+  #tabela-container {
+    margin-top: 20px;
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid #eee;
+  }
+
+  table { width: 100%; border-collapse: collapse; min-width: 400px; }
+  
+  th, td { border: 1px solid #ddd; padding: 12px 8px; text-align: center; font-size: 15px; }
+  th { background: #007bff; color: white; text-transform: uppercase; letter-spacing: 0.5px; }
+  td:first-child { font-weight: bold; background: #f9f9f9; width: 60px; }
+  
+  td[contenteditable="true"] { background: #fff; cursor: text; transition: background 0.2s; }
+  td[contenteditable="true"]:focus { background: #eef7ff; outline: 2px solid #007bff; border-radius: 4px; }
+
+  .btn-container { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  
+  button {
+    padding: 12px 20px; cursor: pointer; border: none; border-radius: 6px;
+    font-size: 16px; font-weight: bold; transition: all 0.2s;
+    flex: 1; min-width: 150px;
+  }
+  
+  .btn-gerar { background: #6c757d; color: white; }
+  .btn-gerar:hover { background: #5a6268; }
+  
+  .btn-export { background: #28a745; color: white; }
+  .btn-export:hover { background: #218838; }
+
+  .btn-limpar { background: #dc3545; color: white; max-width: 100px;}
+
+  #status-save {
+    text-align: center; font-size: 12px; color: #28a745; margin-top: 5px; height: 20px; opacity: 0; transition: opacity 0.5s;
+  }
+</style>
+</head>
+<body>
+
+<div class="box">
+  <h2>🔋 TABELA DE BATERIAS - PREVENTIVA DE NOBREAK</h2>
+
+  <div class="controls">
+    <div class="control-group">
+      <label>Qtd. Baterias:</label>
+      <input type="number" id="num" min="1" max="200" value="32">
+    </div>
+    <button onclick="gerar(true)" class="btn-gerar">Gerar / Resetar</button>
+  </div>
+
+  <div id="tabela-container" oninput="salvarAutomaticamente()"></div>
+  <div id="status-save">Salvo automaticamente...</div>
+
+  <div class="btn-container">
+    <button onclick="limparDados()" class="btn-limpar">Limpar</button>
+    <button onclick="gerarDoc()" class="btn-export">📥 Baixar Arquivo WORD</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/docx@7.1.0/build/index.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+<script>
+window.onload = function() {
+    const backup = localStorage.getItem('baterias_backup');
+    if (backup) {
+        if(confirm('Encontrei uma tabela anterior não salva. Restaurar?')) {
+            restaurarBackup(JSON.parse(backup));
+        } else {
+            localStorage.removeItem('baterias_backup');
+            gerar(false);
+        }
+    } else {
+        gerar(false);
+    }
+};
+
+function gerar(forcarReset){
+  const nInput = document.getElementById('num');
+  let n = parseInt(nInput.value);
+  if(!n || n<1){ alert('Número inválido'); return; }
+
+  if(forcarReset && document.querySelector('#tabela-container table')){
+     if(!confirm("Isso apagará os dados atuais. Continuar?")) return;
+     localStorage.removeItem('baterias_backup');
+  }
+  montarHTML(n);
+}
+
+function montarHTML(n, dadosSalvos = []) {
+    let html = `<table id="minhaTabela">
+                <thead>
+                    <tr>
+                        <th>BATERIA</th>
+                        <th>TENSÃO (V)</th>
+                        <th>RESISTÊNCIA (mΩ)</th>
+                    </tr>
+                </thead>
+                <tbody>`;
+  
+  for(let i=1;i<=n;i++){
+    const val1 = dadosSalvos[i-1] ? dadosSalvos[i-1].v : '';
+    const val2 = dadosSalvos[i-1] ? dadosSalvos[i-1].r : '';
+    html += `<tr>
+              <td>${i}</td>
+              <td contenteditable="true">${val1}</td>
+              <td contenteditable="true">${val2}</td>
+            </tr>`;
+  }
+  html += '</tbody></table>';
+  document.getElementById('tabela-container').innerHTML = html;
+}
+
+function salvarAutomaticamente() {
+    const tabela = document.getElementById('minhaTabela');
+    if(!tabela) return;
+    const n = parseInt(document.getElementById('num').value);
+    const dados = [];
+    tabela.querySelectorAll('tbody tr').forEach(row => {
+        dados.push({ v: row.cells[1].innerText, r: row.cells[2].innerText });
+    });
+    localStorage.setItem('baterias_backup', JSON.stringify({ qtd: n, dados: dados }));
+    const msg = document.getElementById('status-save');
+    msg.style.opacity = 1;
+    setTimeout(() => msg.style.opacity = 0, 1500);
+}
+
+function restaurarBackup(backup) {
+    document.getElementById('num').value = backup.qtd;
+    montarHTML(backup.qtd, backup.dados);
+}
+
+function limparDados() {
+    if(confirm("Deseja limpar todos os dados salvos?")) {
+        localStorage.removeItem('baterias_backup');
+        location.reload();
+    }
+}
+
+async function gerarDoc(){
+  if (typeof docx === 'undefined') {
+    alert("Erro: Biblioteca docx não carregada.");
+    return;
+  }
+
+  try {
+    const tableElement = document.getElementById('minhaTabela');
+    if(!tableElement){ alert('Tabela vazia.'); return; }
+
+    const { Document, Packer, Paragraph, Table, TableRow, TableCell, WidthType, TextRun, AlignmentType, VerticalAlign } = docx;
+
+    const docRows = [];
+
+    docRows.push(new TableRow({
+      tableHeader: true,
+      children: [
+        new TableCell({ 
+            children: [new Paragraph({ 
+                children: [new TextRun({ text: "BATERIA", bold: true })], 
+                alignment: AlignmentType.CENTER 
+            })],
+            verticalAlign: VerticalAlign.CENTER,
+            shading: { fill: "9BBB59" }
+        }),
+        new TableCell({ 
+            children: [new Paragraph({ 
+                children: [new TextRun({ text: "TENSÃO (V)", bold: true })], 
+                alignment: AlignmentType.CENTER 
+            })],
+            verticalAlign: VerticalAlign.CENTER,
+            shading: { fill: "9BBB59" }
+        }),
+        new TableCell({ 
+            children: [new Paragraph({ 
+                children: [new TextRun({ text: "RESISTÊNCIA (mΩ)", bold: true })], 
+                alignment: AlignmentType.CENTER 
+            })],
+            verticalAlign: VerticalAlign.CENTER,
+            shading: { fill: "9BBB59" }
+        }),
+      ]
+    }));
+
+    const rowsHTML = tableElement.querySelectorAll('tbody tr');
+
+    rowsHTML.forEach(row => {
+        const cells = row.querySelectorAll('td');
+        const col1 = cells[0].innerText.trim(); 
+        const col2 = cells[1].innerText.trim(); 
+        const col3 = cells[2].innerText.trim(); 
+
+        docRows.push(new TableRow({
+            children: [
+                new TableCell({ 
+                    children: [new Paragraph({ 
+                        children: [new TextRun({ text: col1, bold: true })],
+                        alignment: AlignmentType.CENTER 
+                    })],
+                    shading: { fill: "D9D9D9" }
+                }),
+                new TableCell({ 
+                    children: [new Paragraph({ 
+                        text: col2, 
+                        alignment: AlignmentType.CENTER 
+                    })],
+                    shading: { fill: "D9D9D9" }
+                }),
+                new TableCell({ 
+                    children: [new Paragraph({ 
+                        text: col3, 
+                        alignment: AlignmentType.CENTER 
+                    })],
+                    shading: { fill: "D9D9D9" }
+                }),
+            ]
+        }));
+    });
+
+    const table = new Table({
+        rows: docRows,
+        width: { size: 100, type: WidthType.PERCENTAGE }
+    });
+
+    const doc = new Document({
+        sections: [{
+            children: [
+                new Paragraph({
+                    children: [new TextRun({ text: "RELATÓRIO DE BATERIAS", bold: true, size: 32 })],
+                    alignment: AlignmentType.CENTER,
+                    spacing: { after: 400 }
+                }),
+                table
+            ],
+        }],
+    });
+
+    const blob = await Packer.toBlob(doc);
+    saveAs(blob, "Tabela-Baterias.docx");
+
+  } catch (erro) {
+    console.error(erro);
+    alert("Erro ao gerar DOCX: " + erro.message);
+  }
+}
+</script>
+</body>
+</html>
